@@ -11,9 +11,9 @@
 3. В завершённом запуске внизу, в разделе **Artifacts**, скачайте `PPM-VU-Meter-VST3-win64`.
 4. Скопируйте папку `PPM VU Meter.vst3` в `C:\Program Files\Common Files\VST3\` и пересканируйте плагины в DAW.
 
-Локальная сборка (Visual Studio 2022, CMake 3.22+):
+Локальная сборка (Visual Studio 2022 или новее, CMake 3.22+):
 
-    cmake -B build -G "Visual Studio 17 2022" -A x64
+    cmake -B build -A x64
     cmake --build build --config Release
 
 ## Калибровка
