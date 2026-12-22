@@ -4,6 +4,12 @@
 namespace
 {
     constexpr const char* kGainId = "gain";
+
+    // Second-order VU movement: damping 0.8 gives 1.5 % overshoot, and this natural
+    // frequency makes the step response cross 99 % after 300 ms.
+    constexpr double kVuZeta  = 0.8;
+    constexpr double kVuOmega = 13.102;
+    constexpr double kPi      = 3.14159265358979323846;
 }
 
 juce::CriticalSection& PpmVuProcessor::registryLock()
@@ -23,7 +29,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PpmVuProcessor::createLayout
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
     layout.add (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { kGainId, 1 }, "Gain",
-        juce::NormalisableRange<float> (-24.0f, 24.0f, 0.1f), 0.0f,
+        juce::NormalisableRange<float> (-Calib::gainRangeDb, Calib::gainRangeDb, 0.1f), 0.0f,
         juce::AudioParameterFloatAttributes().withLabel ("dB")));
     return layout;
 }
@@ -67,11 +73,12 @@ void PpmVuProcessor::prepareToPlay (double sampleRate, int)
     const float releaseDbPerSec = 24.0f / 2.8f;
     ppmReleaseCoef = std::pow (10.0f, -releaseDbPerSec / 20.0f / fs);
 
-    // VU: 99 % in 300 ms  ->  tau of about 65 ms
-    vuCoef = 1.0f - std::exp (-1.0f / (0.065f * fs));
+    vuDt = 1.0 / sampleRate;
+    vuK  = kVuOmega * kVuOmega;
+    vuC  = 2.0 * kVuZeta * kVuOmega;
 
     ppmEnv = 0.0f;
-    vuEnv = 0.0f;
+    vuY = vuV = 0.0;
     ppmPreDbu.store (Calib::minDb);
     vuPreDbu.store (Calib::minDb);
     lastGainLin = juce::Decibels::decibelsToGain (getGainDb());
@@ -86,8 +93,9 @@ void PpmVuProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 
     // Meters read the signal BEFORE the gain; the UI adds the gain (the meters are linear).
     // Channels are linked: the louder one counts.
-    float env = ppmEnv, vu = vuEnv;
-    const float vuScale = 1.1107f;   // mean-abs -> RMS for a sine (pi / (2 sqrt 2))
+    float env = ppmEnv;
+    double y = vuY, v = vuV;
+    const double vuScale = kPi / 2.0;   // mean of |sine| -> peak of the sine
 
     for (int i = 0; i < n; ++i)
     {
@@ -98,17 +106,21 @@ void PpmVuProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         if (x > env) env += (x - env) * ppmAttackCoef;
         else         env *= ppmReleaseCoef;
 
-        vu += (x * vuScale - vu) * vuCoef;
+        // VU movement: y'' = w^2 (in - y) - 2 z w y'
+        const double in = (double) x * vuScale;
+        v += (vuK * (in - y) - vuC * v) * vuDt;
+        y += v * vuDt;
     }
 
     if (! std::isfinite (env)) env = 0.0f;
-    if (! std::isfinite (vu))  vu = 0.0f;
+    if (! std::isfinite (y) || ! std::isfinite (v)) { y = 0.0; v = 0.0; }
     ppmEnv = env;
-    vuEnv = vu;
+    vuY = y;
+    vuV = v;
 
     // +0.22 dB: the attack lag makes a steady 1 kHz tone read that much below its peak
     const float ppmDbu = env > 1.0e-6f ? juce::Decibels::gainToDecibels (env) + Calib::dbuOffsetFromDbfs + 0.22f : Calib::minDb;
-    const float vuDbu  = vu  > 1.0e-6f ? juce::Decibels::gainToDecibels (vu)  + Calib::dbuOffsetFromDbfs : Calib::minDb;
+    const float vuDbu  = y > 1.0e-6 ? juce::Decibels::gainToDecibels ((float) y) + Calib::dbuOffsetFromDbfs : Calib::minDb;
     ppmPreDbu.store (ppmDbu);
     vuPreDbu.store (vuDbu);
     if (ppmDbu > maxPreDbu.load())
@@ -122,7 +134,7 @@ void PpmVuProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 
 void PpmVuProcessor::setGainDb (float db)
 {
-    db = juce::jlimit (-24.0f, 24.0f, db);
+    db = juce::jlimit (-Calib::gainRangeDb, Calib::gainRangeDb, db);
     gainParam->beginChangeGesture();
     gainParam->setValueNotifyingHost (gainParam->convertTo0to1 (db));
     gainParam->endChangeGesture();
@@ -153,43 +165,16 @@ int PpmVuProcessor::autoGainAll()
 
 // ---------------------------------------------------------------- track name
 
-void PpmVuProcessor::updateTrackProperties (const TrackProperties& properties)
-{
-    if (properties.name.isNotEmpty())
-    {
-        const juce::ScopedLock sl (nameLock);
-        dawName = properties.name;
-    }
-}
-
-juce::String PpmVuProcessor::getDisplayName() const
+juce::String PpmVuProcessor::getTrackName() const
 {
     const juce::ScopedLock sl (nameLock);
-    return manual ? manualName : dawName;
+    return trackName;
 }
 
-bool PpmVuProcessor::isManualName() const
+void PpmVuProcessor::setTrackName (const juce::String& newName)
 {
     const juce::ScopedLock sl (nameLock);
-    return manual;
-}
-
-void PpmVuProcessor::setManualName (const juce::String& newName)
-{
-    const juce::ScopedLock sl (nameLock);
-    if (newName.trim().isEmpty())
-    {
-        manual = false;
-        return;
-    }
-    manualName = newName;
-    manual = true;
-}
-
-void PpmVuProcessor::useDawName()
-{
-    const juce::ScopedLock sl (nameLock);
-    manual = false;
+    trackName = newName;
 }
 
 // ---------------------------------------------------------------- state
@@ -197,11 +182,7 @@ void PpmVuProcessor::useDawName()
 void PpmVuProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
-    {
-        const juce::ScopedLock sl (nameLock);
-        state.setProperty ("manual", manual, nullptr);
-        state.setProperty ("manualName", manualName, nullptr);
-    }
+    state.setProperty ("trackName", getTrackName(), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -213,11 +194,7 @@ void PpmVuProcessor::setStateInformation (const void* data, int size)
         auto state = juce::ValueTree::fromXml (*xml);
         if (state.isValid())
         {
-            {
-                const juce::ScopedLock sl (nameLock);
-                manual = (bool) state.getProperty ("manual", false);
-                manualName = state.getProperty ("manualName", "").toString();
-            }
+            setTrackName (state.getProperty ("trackName", "").toString());
             apvts.replaceState (state);
         }
     }

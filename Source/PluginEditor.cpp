@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "FontData.h"
 #include <cmath>
 
 namespace
@@ -6,78 +7,64 @@ namespace
     using juce::Colour;
     using juce::Rectangle;
 
-    // ------------------------------------------------------------------ layout (px, window 720 x 550)
-    constexpr int kW = 720, kH = 550;
+    // ------------------------------------------------------------------ layout (px)
+    constexpr int kW = 720, kH = 466;
 
-    const Rectangle<float> kTrackBar   { 24, 0, 672, 48 };
-    const Rectangle<float> kSyncButton { 542, 9, 140, 30 };
-    const Rectangle<int>   kNameBox    { 98, 9, 432, 30 };
+    const Rectangle<float> kRailL { 0, 0, 34, 466 };
+    const Rectangle<float> kRailR { 686, 0, 34, 466 };
 
-    const Rectangle<float> kVuPanel    { 42, 60, 270, 446 };
-    const Rectangle<float> kPpmPanel   { 320, 60, 150, 446 };
-    const Rectangle<float> kGainPanel  { 478, 60, 200, 446 };
-    const Rectangle<float> kFooter     { 24, 520, 672, 30 };
+    const Rectangle<float> kVuPanel   { 44, 14, 286, 404 };
+    const Rectangle<float> kPpmPanel  { 336, 14, 152, 404 };
+    const Rectangle<float> kGainPanel { 494, 14, 182, 404 };
+    const Rectangle<float> kFooter    { 44, 428, 632, 28 };
 
     // VU
-    const Rectangle<float> kVuHousing  { 52, 94, 250, 147 };
-    const Rectangle<float> kVuFace     { 63, 105, 228, 125 };
-    constexpr float kVuScale = 228.0f / 200.0f;
-    const juce::Point<float> kVuPivot  { 63 + 100 * kVuScale, 105 + (150 - 25) * kVuScale };
+    const Rectangle<float> kVuHousing { 55, 52, 264, 164 };
+    const Rectangle<float> kVuFace    { 65, 62, 244, 144 };
+    constexpr float kVuScale = 244.0f / 200.0f;
+    const juce::Point<float> kVuPivot { 65 + 100 * kVuScale, 62 + (150 - 22) * kVuScale };
 
-    const Rectangle<float> kAutoBtn    { 52, 368, 118, 56 };
-    const Rectangle<float> kAutoAllBtn { 184, 368, 118, 56 };
-    const Rectangle<float> kTargetBox  { 52, 434, 250, 34 };
-    const Rectangle<float> kStatus     { 52, 478, 250, 16 };
+    const Rectangle<float> kAutoBtn    { 54, 306, 126, 52 };
+    const Rectangle<float> kAutoAllBtn { 194, 306, 126, 52 };
+    const Rectangle<float> kNameBox    { 54, 370, 266, 36 };
+    const Rectangle<float> kStatusRow  { 132, 284, 188, 18 };
 
     // PPM
-    constexpr float kBarX = 363, kBarY = 110, kBarW = 34, kBarH = 300;
-    const Rectangle<float> kLevelBox   { 327, 436, 64, 44 };
-    const Rectangle<float> kPeakBox    { 399, 436, 64, 44 };
-    const Rectangle<float> kBarHit     { 357, 104, 46, 312 };
+    constexpr float kBarX = 384, kBarY = 56, kBarW = 32, kBarH = 270;
+    const Rectangle<float> kBarFrame { 380, 52, 40, 278 };
+    const Rectangle<float> kPpmBox    { 343, 336, 66, 44 };
+    const Rectangle<float> kPpmMaxBox { 415, 336, 66, 44 };
 
-    // Gain
-    const Rectangle<float> kFaderArea  { 478, 94, 200, 332 };
-    constexpr float kCapH = 68, kCapW = 44;
-    const Rectangle<float> kGainBox    { 518, 436, 120, 44 };
+    // Gain (-12 .. +12 dB)
+    const Rectangle<float> kFaderArea { 494, 44, 182, 292 };
+    constexpr float kCapW = 46, kCapH = 66, kCyTop = 89, kCyBot = 293;   // cap centre at +12 / -12
+    constexpr float kSlotCx = 560;
+    const Rectangle<float> kGainBox { 531, 336, 120, 44 };
 
     // ------------------------------------------------------------------ colours
-    const Colour kOrange   { 0xffff8a1f };
+    const Colour kAmber    { 0xffffa31a };
     const Colour kRedText  { 0xffff5a4d };
-    const Colour kRedNum   { 0xffff3b2f };
-    const Colour kYellow   { 0xffe6d84a };
-    const Colour kGreyText { 0xff8d939c };
+    const Colour kGreyText { 0xff9a9da3 };
+    const Colour kLight    { 0xffd9dbdf };
 
-    // PPM: position (px from the top of the bar) for a level in dBu
-    float ppmTop (float db)
+    // ------------------------------------------------------------------ fonts
+    juce::Typeface::Ptr typeface (bool semiBold)
     {
-        static const float pts[][2] = { { 18.2f, 0 }, { 16, 13 }, { 12, 37 }, { 8, 61 }, { 4, 85 }, { 0, 109 },
-                                        { -4, 133 }, { -8, 157 }, { -12, 181 }, { -16, 205 }, { -20, 229 },
-                                        { -26, 256 }, { -36, 292 }, { -38.3f, 300 } };
-        constexpr int n = (int) (sizeof (pts) / sizeof (pts[0]));
-        if (db >= pts[0][0])     return 0.0f;
-        if (db <= pts[n - 1][0]) return 300.0f;
-        for (int i = 0; i < n - 1; ++i)
-            if (db <= pts[i][0] && db >= pts[i + 1][0])
-                return pts[i][1] + (pts[i][0] - db) / (pts[i][0] - pts[i + 1][0]) * (pts[i + 1][1] - pts[i][1]);
-        return 300.0f;
+        static juce::Typeface::Ptr medium = juce::Typeface::createSystemTypefaceFor (FontData::BarlowCondensedMedium_ttf,
+                                                                                    (size_t) FontData::BarlowCondensedMedium_ttfSize);
+        static juce::Typeface::Ptr semi   = juce::Typeface::createSystemTypefaceFor (FontData::BarlowCondensedSemiBold_ttf,
+                                                                                    (size_t) FontData::BarlowCondensedSemiBold_ttfSize);
+        return semiBold ? semi : medium;
     }
 
-    juce::String fmtDb (float v)
+    juce::Font font (float height, bool semiBold = true, float kerning = 0.0f)
     {
-        if (v < -60.0f)
-            return juce::String::fromUTF8 ("\xE2\x88\x92\xE2\x88\x9E");   // minus infinity
-        return (v >= 0.0f ? "+" : juce::String::fromUTF8 ("\xE2\x88\x92")) + juce::String (std::abs (v), 1);
-    }
-
-    juce::Font sans (float h, bool bold = true)
-    {
-        return juce::Font (juce::FontOptions (juce::Font::getDefaultSansSerifFontName(), h,
-                                              bold ? juce::Font::bold : juce::Font::plain));
-    }
-
-    juce::Font mono (float h)
-    {
-        return juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), h, juce::Font::plain));
+        auto tf = typeface (semiBold);
+        juce::Font f = tf != nullptr ? juce::Font (juce::FontOptions (tf)) : juce::Font (juce::FontOptions());
+        f = f.withHeight (height);
+        if (kerning != 0.0f)
+            f = f.withExtraKerningFactor (kerning);
+        return f;
     }
 
     void txt (juce::Graphics& g, const juce::String& s, Rectangle<float> r, const juce::Font& f, Colour c,
@@ -88,71 +75,106 @@ namespace
         g.drawText (s, r, j, false);
     }
 
+    const juce::String kMinus = juce::String::fromUTF8 ("\xE2\x88\x92");
+
+    juce::String signedInt (int v)
+    {
+        if (v == 0) return "0";
+        return (v > 0 ? "+" : kMinus) + juce::String (std::abs (v));
+    }
+
+    juce::String fmtDb (float v)
+    {
+        if (v < -60.0f)
+            return kMinus + juce::String::fromUTF8 ("\xE2\x88\x9E");   // minus infinity
+        return (v >= 0.0f ? "+" : kMinus) + juce::String (std::abs (v), 1);
+    }
+
+    // ------------------------------------------------------------------ PPM scale
+    // fraction of the bar height (0 = top, +18 dBu) for a level in dBu
+    float ppmFrac (float db)
+    {
+        static const float pts[][2] = { { 18, 0.0f }, { 16, 0.055f }, { 12, 0.14f }, { 8, 0.228f }, { 4, 0.317f },
+                                        { 0, 0.405f }, { -4, 0.49f }, { -8, 0.572f }, { -12, 0.65f }, { -16, 0.724f },
+                                        { -20, 0.797f }, { -24, 0.864f }, { -28, 0.927f }, { -32, 0.99f }, { -33.2f, 1.0f } };
+        constexpr int n = (int) (sizeof (pts) / sizeof (pts[0]));
+        if (db >= pts[0][0])     return 0.0f;
+        if (db <= pts[n - 1][0]) return 1.0f;
+        for (int i = 0; i < n - 1; ++i)
+            if (db <= pts[i][0] && db >= pts[i + 1][0])
+                return pts[i][1] + (pts[i][0] - db) / (pts[i][0] - pts[i + 1][0]) * (pts[i + 1][1] - pts[i][1]);
+        return 1.0f;
+    }
+
+    float ppmY (float db) { return kBarY + ppmFrac (db) * kBarH; }
+
+    float gainToCy (float gainDb)
+    {
+        return kCyBot - (gainDb + Calib::gainRangeDb) / (2.0f * Calib::gainRangeDb) * (kCyBot - kCyTop);
+    }
+
+    // ------------------------------------------------------------------ drawing helpers
+    juce::Image brushed (int w, int h, Colour edge, Colour mid, float streak, int seed)
+    {
+        juce::Image img (juce::Image::RGB, w, h, false);
+        juce::Image::BitmapData bd (img, juce::Image::BitmapData::writeOnly);
+        juce::Random rnd (seed);
+        std::vector<float> col ((size_t) w);
+        for (auto& c : col)
+            c = (rnd.nextFloat() - 0.5f) * streak;
+        for (int y = 0; y < h; ++y)
+        {
+            for (int x = 0; x < w; ++x)
+            {
+                const float t = w > 1 ? (float) x / (float) (w - 1) : 0.0f;
+                const float k = 1.0f - std::abs (2.0f * t - 1.0f);
+                const auto base = edge.interpolatedWith (mid, k);
+                const float n = col[(size_t) x] + (rnd.nextFloat() - 0.5f) * streak * 0.3f;
+                bd.setPixelColour (x, y, base.withMultipliedBrightness (juce::jmax (0.0f, 1.0f + n)));
+            }
+        }
+        return img;
+    }
+
     void screw (juce::Graphics& g, juce::Point<float> c, float r, float rot)
     {
-        juce::ColourGradient cg (Colour (0xffa3a9b2), c.x - r * 0.3f, c.y - r * 0.4f, Colour (0xff2b2e34), c.x + r, c.y + r, true);
+        juce::ColourGradient cg (Colour (0xffb9bec6), c.x - r * 0.3f, c.y - r * 0.4f, Colour (0xff2b2e34), c.x + r, c.y + r, true);
         g.setGradientFill (cg);
         g.fillEllipse (c.x - r, c.y - r, r * 2, r * 2);
-        g.setColour (juce::Colours::black.withAlpha (0.8f));
+        g.setColour (juce::Colours::black.withAlpha (0.85f));
         g.drawEllipse (c.x - r, c.y - r, r * 2, r * 2, 1.0f);
         const auto a = juce::degreesToRadians (rot);
-        const juce::Point<float> d { std::cos (a) * r * 0.75f, std::sin (a) * r * 0.75f };
+        const juce::Point<float> d { std::cos (a) * r * 0.72f, std::sin (a) * r * 0.72f };
         g.setColour (Colour (0xff0d0e10));
-        g.drawLine (c.x - d.x, c.y - d.y, c.x + d.x, c.y + d.y, 1.6f);
+        g.drawLine (c.x - d.x, c.y - d.y, c.x + d.x, c.y + d.y, 1.8f);
+        g.setColour (juce::Colours::white.withAlpha (0.25f));
+        g.drawLine (c.x - d.x, c.y - d.y + 1.2f, c.x + d.x, c.y + d.y + 1.2f, 0.8f);
     }
 
-    void panel (juce::Graphics& g, Rectangle<float> r)
+    void darkPanel (juce::Graphics& g, Rectangle<float> r)
     {
-        juce::DropShadow (juce::Colours::black.withAlpha (0.55f), 10, { 0, 4 }).drawForRectangle (g, r.toNearestInt());
-        juce::ColourGradient cg (Colour (0xff2d3138), 0, r.getY(), Colour (0xff121418), 0, r.getBottom(), false);
-        cg.addColour (0.14, Colour (0xff1b1d22));
+        juce::DropShadow (juce::Colours::black.withAlpha (0.6f), 10, { 0, 4 }).drawForRectangle (g, r.toNearestInt());
+        juce::ColourGradient cg (Colour (0xff202124), 0, r.getY(), Colour (0xff111214), 0, r.getBottom(), false);
+        cg.addColour (0.10, Colour (0xff1a1b1e));
         g.setGradientFill (cg);
-        g.fillRoundedRectangle (r, 5.0f);
+        g.fillRoundedRectangle (r, 4.0f);
         g.setColour (juce::Colours::black);
-        g.drawRoundedRectangle (r, 5.0f, 1.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.12f));
-        g.drawLine (r.getX() + 4, r.getY() + 1.5f, r.getRight() - 4, r.getY() + 1.5f);
-        g.setColour (Colour (0xff2a2e35));
-        g.drawRoundedRectangle (r.reduced (1.5f), 4.0f, 1.0f);
+        g.drawRoundedRectangle (r, 4.0f, 1.0f);
+        g.setColour (Colour (0xff2e3034));
+        g.drawRoundedRectangle (r.reduced (1.5f), 3.0f, 1.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.07f));
+        g.drawLine (r.getX() + 5, r.getY() + 2.5f, r.getRight() - 5, r.getY() + 2.5f);
     }
 
-    void title (juce::Graphics& g, Rectangle<float> p, const juce::String& t, bool darkOnLight)
+    void display (juce::Graphics& g, Rectangle<float> r)
     {
-        const float cy = p.getY() + 17.0f, cx = p.getCentreX();
-        const Colour line = darkOnLight ? juce::Colours::black.withAlpha (0.45f) : Colour (0xff555b67);
-        const Colour none = line.withAlpha (0.0f);
-        {
-            juce::ColourGradient cg (none, p.getX() + 14, cy, line, cx - 32, cy, false);
-            g.setGradientFill (cg);
-            g.fillRect (p.getX() + 14, cy, cx - 32 - (p.getX() + 14), 1.0f);
-        }
-        {
-            juce::ColourGradient cg (line, cx + 32, cy, none, p.getRight() - 14, cy, false);
-            g.setGradientFill (cg);
-            g.fillRect (cx + 32, cy, p.getRight() - 14 - (cx + 32), 1.0f);
-        }
-        const auto box = Rectangle<float> (cx - 30, p.getY(), 60, 34);
-        if (darkOnLight)
-        {
-            txt (g, t, box.translated (0, 1), sans (15), juce::Colours::white.withAlpha (0.5f));
-            txt (g, t, box, sans (15), Colour (0xff26282b));
-        }
-        else
-        {
-            txt (g, t, box.translated (0, -1), sans (15), juce::Colours::black);
-            txt (g, t, box, sans (15), Colour (0xffd9dce1));
-        }
-    }
-
-    void display (juce::Graphics& g, Rectangle<float> r, bool onLightPanel = false)
-    {
-        juce::ColourGradient cg (Colour (0xff0b0b0c), 0, r.getY(), juce::Colours::black, 0, r.getBottom(), false);
+        juce::ColourGradient cg (Colour (0xff050506), 0, r.getY(), Colour (0xff0d0e10), 0, r.getBottom(), false);
         g.setGradientFill (cg);
         g.fillRoundedRectangle (r, 3.0f);
-        g.setColour (Colour (0xff6b3a12));
+        g.setColour (Colour (0xff3a3c40));
         g.drawRoundedRectangle (r.reduced (0.5f), 3.0f, 1.0f);
-        g.setColour (juce::Colours::white.withAlpha (onLightPanel ? 0.35f : 0.08f));
-        g.drawLine (r.getX() + 3, r.getBottom() + 0.5f, r.getRight() - 3, r.getBottom() + 0.5f);
+        g.setColour (juce::Colours::black.withAlpha (0.7f));
+        g.drawLine (r.getX() + 2, r.getY() + 1.5f, r.getRight() - 2, r.getY() + 1.5f);
     }
 
     juce::Point<float> polar (juce::Point<float> c, float angleDeg, float r)
@@ -166,6 +188,12 @@ namespace
     {
         return -45.0f + 90.0f * std::pow (10.0f, db / 20.0f) / 1.4125f;
     }
+
+    class NoAutoFocusTraverser : public juce::FocusTraverser
+    {
+    public:
+        juce::Component* getDefaultComponent (juce::Component*) override { return nullptr; }
+    };
 }
 
 // ============================================================================ static layer
@@ -182,14 +210,12 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        // body
         {
-            juce::ColourGradient cg (Colour (0xff1d2026), kW * 0.5f, 0, Colour (0xff0b0c0f), kW * 0.5f, 385.0f, true);
+            juce::ColourGradient cg (Colour (0xff1a1b1e), kW * 0.5f, 0, Colour (0xff09090a), kW * 0.5f, (float) kH, true);
             g.setGradientFill (cg);
             g.fillRect (0, 0, kW, kH);
         }
         drawRails (g);
-        drawTrackBar (g);
         drawVuPanel (g);
         drawPpmPanel (g);
         drawGainPanel (g);
@@ -201,90 +227,96 @@ private:
     {
         for (int side = 0; side < 2; ++side)
         {
-            const float x = side == 0 ? 0.0f : 696.0f;
-            juce::ColourGradient cg (Colour (side == 0 ? 0xff1a1c21 : 0xff0e0f12), x, 0,
-                                     Colour (side == 0 ? 0xff0e0f12 : 0xff1a1c21), x + 24, 0, false);
-            g.setGradientFill (cg);
-            g.fillRect (x, 0.0f, 24.0f, (float) kH);
-            g.setColour (Colour (0xff343841));
-            g.fillRect (side == 0 ? 23.0f : 696.0f, 0.0f, 1.0f, (float) kH);
-            screw (g, { x + 12, 21 }, 7, side == 0 ? 35.0f : -30.0f);
-            screw (g, { x + 12, 529 }, 7, side == 0 ? -20.0f : 15.0f);
+            const auto r = side == 0 ? kRailL : kRailR;
+            auto img = brushed ((int) r.getWidth(), (int) r.getHeight(), Colour (0xff1c1d20), Colour (0xff55575c), 0.22f, 11 + side);
+            g.drawImageAt (img, (int) r.getX(), (int) r.getY());
+            g.setColour (juce::Colours::black);
+            g.fillRect (side == 0 ? r.getRight() - 1.0f : r.getX(), 0.0f, 1.0f, r.getHeight());
+            g.setColour (juce::Colours::white.withAlpha (0.12f));
+            g.fillRect (side == 0 ? r.getRight() - 2.0f : r.getX() + 1.0f, 0.0f, 1.0f, r.getHeight());
+            screw (g, { r.getCentreX(), 21.0f }, 8.5f, side == 0 ? 35.0f : -30.0f);
+            screw (g, { r.getCentreX(), (float) kH - 21.0f }, 8.5f, side == 0 ? -20.0f : 15.0f);
         }
     }
 
-    static void drawTrackBar (juce::Graphics& g)
-    {
-        juce::DropShadow (juce::Colours::black.withAlpha (0.5f), 6, { 0, 2 }).drawForRectangle (g, kTrackBar.toNearestInt());
-        juce::ColourGradient cg (Colour (0xff30343b), 0, 0, Colour (0xff191b20), 0, 48, false);
-        g.setGradientFill (cg);
-        g.fillRect (kTrackBar);
-        g.setColour (juce::Colours::white.withAlpha (0.1f));
-        g.fillRect (kTrackBar.getX(), 0.0f, kTrackBar.getWidth(), 1.0f);
-        g.setColour (juce::Colours::black);
-        g.fillRect (kTrackBar.getX(), 47.0f, kTrackBar.getWidth(), 1.0f);
-        txt (g, "TRACK", { 38, 0, 56, 48 }, sans (12), Colour (0xff9aa0a9), juce::Justification::centredLeft);
-    }
-
-    static void drawVuFaceScale (juce::Graphics& g)
+    static void drawVuFace (juce::Graphics& g)
     {
         const float s = kVuScale;
         const auto face = kVuFace;
+        const auto c = kVuPivot;
+
         g.saveState();
         g.reduceClipRegion (face.toNearestInt());
 
-        // paper
+        // backlit paper
         {
-            juce::ColourGradient cg (Colour (0xfff8edc4), face.getCentreX(), face.getY() + 0.85f * face.getHeight(),
-                                     Colour (0xffcdb677), face.getCentreX() + face.getWidth() * 0.6f,
-                                     face.getY() + 0.85f * face.getHeight(), true);
+            juce::ColourGradient cg (Colour (0xfffff7c8), c.x, face.getBottom() - 12, Colour (0xffdcbd62),
+                                     c.x + face.getWidth() * 0.62f, face.getBottom() - 12, true);
+            cg.addColour (0.55, Colour (0xfff3de95));
             g.setGradientFill (cg);
             g.fillRect (face);
-            juce::ColourGradient vg (Colour (0x003a2a08), face.getCentreX(), face.getY() + 0.75f * face.getHeight(),
-                                     Colour (0x993a2a08), face.getCentreX() + face.getWidth() * 0.62f,
-                                     face.getY() + 0.75f * face.getHeight(), true);
-            g.setGradientFill (vg);
+            juce::ColourGradient top (Colour (0x70281a06), 0, face.getY(), Colour (0x00281a06), 0, face.getY() + 34, false);
+            g.setGradientFill (top);
+            g.fillRect (face);
+            juce::ColourGradient lft (Colour (0x55281a06), face.getX(), 0, Colour (0x00281a06), face.getX() + 30, 0, false);
+            g.setGradientFill (lft);
+            g.fillRect (face);
+            juce::ColourGradient rgt (Colour (0x55281a06), face.getRight(), 0, Colour (0x00281a06), face.getRight() - 30, 0, false);
+            g.setGradientFill (rgt);
             g.fillRect (face);
         }
 
-        const Colour ink (0xff2a2418), red (0xffb3261e);
-        const auto c = kVuPivot;
+        const Colour ink (0xff231c10), red (0xffc9271c);
+        const float arcR = 90.0f * s;
+
+        struct Mark { float db; const char* label; };
+        static const Mark majors[] = { { -20, "-20" }, { -10, "-10" }, { -7, "-7" }, { -5, "-5" }, { -3, "-3" },
+                                       { -1, "-1" }, { 0, "0" }, { 1, "+1" }, { 2, "+2" }, { 3, "+3" } };
+        constexpr int nMajor = (int) (sizeof (majors) / sizeof (majors[0]));
 
         // arcs
         {
-            juce::Path red3;
-            red3.addCentredArc (c.x, c.y, 99 * s, 99 * s, 0.0f,
-                                juce::degreesToRadians (vuAngle (0.0f)), juce::degreesToRadians (45.0f), true);
-            g.setColour (red);
-            g.strokePath (red3, juce::PathStrokeType (4 * s));
-
-            juce::Path arc;
-            arc.addCentredArc (c.x, c.y, 105 * s, 105 * s, 0.0f,
-                               juce::degreesToRadians (vuAngle (-20.0f)), juce::degreesToRadians (45.0f), true);
+            juce::Path black;
+            black.addCentredArc (c.x, c.y, arcR, arcR, 0.0f, juce::degreesToRadians (vuAngle (-20.0f)),
+                                 juce::degreesToRadians (vuAngle (0.0f)), true);
             g.setColour (ink);
-            g.strokePath (arc, juce::PathStrokeType (1.2f * s));
+            g.strokePath (black, juce::PathStrokeType (1.3f * s));
+
+            juce::Path redArc;
+            redArc.addCentredArc (c.x, c.y, arcR, arcR, 0.0f, juce::degreesToRadians (vuAngle (0.0f)),
+                                  juce::degreesToRadians (vuAngle (3.0f)), true);
+            g.setColour (red);
+            g.strokePath (redArc, juce::PathStrokeType (5.0f * s));
         }
 
-        // ticks and numbers
-        struct Mark { float db; const char* label; bool red; };
-        static const Mark marks[] = { { -20, "20", false }, { -10, "10", false }, { -7, "7", false }, { -5, "5", false },
-                                      { -3, "3", false }, { -2, "2", false }, { -1, "1", false }, { 0, "0", false },
-                                      { 1, "1", true }, { 2, "2", true }, { 3, "3", true } };
-        for (auto& m : marks)
+        // minor ticks halfway between the numbers, then the numbers
+        for (int i = 0; i < nMajor - 1; ++i)
+        {
+            const float a = 0.5f * (vuAngle (majors[i].db) + vuAngle (majors[i + 1].db));
+            g.setColour (majors[i].db >= 0.0f ? red : ink);
+            g.drawLine ({ polar (c, a, arcR), polar (c, a, arcR + 5.0f * s) }, 1.0f * s);
+        }
+        for (auto& m : majors)
         {
             const float a = vuAngle (m.db);
-            g.setColour (m.red ? red : ink);
-            g.drawLine ({ polar (c, a, 93 * s), polar (c, a, 105 * s) }, 1.2f * s);
-            const auto p = polar (c, a, 77 * s);
-            txt (g, m.label, Rectangle<float> (p.x - 12, p.y - 7, 24, 14), sans (10), m.red ? red : ink);
+            const bool isRed = m.db >= 0.0f;
+            g.setColour (isRed ? red : ink);
+            g.drawLine ({ polar (c, a, arcR), polar (c, a, arcR + 9.0f * s) }, 1.4f * s);
+
+            const auto p = polar (c, a, arcR + 20.0f * s);
+            auto label = juce::String (m.label).replace ("-", kMinus);
+            g.saveState();
+            g.addTransform (juce::AffineTransform::rotation (juce::degreesToRadians (a), p.x, p.y));
+            txt (g, label, Rectangle<float> (p.x - 16, p.y - 8, 32, 16), font (14), isRed ? red : ink);
+            g.restoreState();
         }
 
-        txt (g, "VU", Rectangle<float> (c.x - 30, c.y - 52 * s - 9, 60, 20), sans (17), ink);
+        txt (g, "VU", Rectangle<float> (c.x - 30, c.y - 66 * s * 0.5f - 14, 60, 28), font (26), ink);
 
-        // screw
+        // little screw in the corner
         {
-            const juce::Point<float> sc { face.getX() + 12 * s, face.getY() + (124 - 25) * s };
-            juce::ColourGradient cg (Colour (0xffe2dcc9), sc.x - 2, sc.y - 2, Colour (0xff6c6451), sc.x + 5, sc.y + 5, true);
+            const juce::Point<float> sc { face.getX() + 12, face.getBottom() - 12 };
+            juce::ColourGradient cg (Colour (0xffeae4d0), sc.x - 2, sc.y - 2, Colour (0xff6c6451), sc.x + 5, sc.y + 5, true);
             g.setGradientFill (cg);
             g.fillEllipse (sc.x - 5, sc.y - 5, 10, 10);
             g.setColour (Colour (0xff3a3220));
@@ -295,181 +327,159 @@ private:
 
     static void drawVuPanel (juce::Graphics& g)
     {
-        panel (g, kVuPanel);
-        title (g, kVuPanel, "VU", false);
+        darkPanel (g, kVuPanel);
 
-        // housing
+        // dark metal bezel
         {
-            juce::DropShadow (juce::Colours::black.withAlpha (0.7f), 8, { 0, 4 }).drawForRectangle (g, kVuHousing.toNearestInt());
-            juce::ColourGradient chrome (Colour (0xffe4e7ec), kVuHousing.getX(), kVuHousing.getY(),
-                                         Colour (0xff585c63), kVuHousing.getRight(), kVuHousing.getBottom(), false);
-            chrome.addColour (0.45, Colour (0xff6d7178));
-            chrome.addColour (0.70, Colour (0xffc9ccd1));
-            g.setGradientFill (chrome);
-            g.fillRoundedRectangle (kVuHousing, 9.0f);
+            const auto h = kVuHousing;
+            juce::DropShadow (juce::Colours::black.withAlpha (0.75f), 8, { 0, 4 }).drawForRectangle (g, h.toNearestInt());
+            juce::ColourGradient outer (Colour (0xff7b7d82), h.getX(), h.getY(), Colour (0xff141517), h.getX(), h.getBottom(), false);
+            outer.addColour (0.10, Colour (0xff45474b));
+            outer.addColour (0.55, Colour (0xff222326));
+            g.setGradientFill (outer);
+            g.fillRoundedRectangle (h, 8.0f);
             g.setColour (juce::Colours::black);
-            g.drawRoundedRectangle (kVuHousing, 9.0f, 1.0f);
+            g.drawRoundedRectangle (h, 8.0f, 1.0f);
 
-            const auto inner = kVuHousing.reduced (3.0f);
-            juce::ColourGradient dark (Colour (0xff1b1d21), inner.getX(), inner.getY(), Colour (0xff050506), inner.getRight(), inner.getBottom(), false);
+            const auto inner = h.reduced (4.0f);
+            juce::ColourGradient dark (Colour (0xff060607), inner.getX(), inner.getY(), Colour (0xff1d1e21), inner.getRight(), inner.getBottom(), false);
             g.setGradientFill (dark);
-            g.fillRoundedRectangle (inner, 7.0f);
-            g.setColour (juce::Colours::black);
-            g.drawRoundedRectangle (inner, 7.0f, 1.0f);
+            g.fillRoundedRectangle (inner, 6.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.22f));
+            g.drawRoundedRectangle (inner.reduced (0.5f), 6.0f, 1.0f);
             g.setColour (juce::Colours::black);
             g.fillRect (kVuFace.expanded (2.0f));
         }
-        drawVuFaceScale (g);
+        drawVuFace (g);
 
-        txt (g, juce::String::fromUTF8 ("0 VU = +4 dBu = \xE2\x88\x92" "14 dBFS"), { 52, 247, 250, 16 }, sans (12, false), kGreyText);
+        txt (g, juce::String::fromUTF8 ("0 VU = +4 dBu = \xE2\x88\x92" "14 dBFS"), { 44, 224, 286, 16 }, font (13, false), kGreyText);
 
-        // auto gain block
-        txt (g, "AUTO GAIN", { 52, 342, 250, 16 }, sans (13), kGreyText, juce::Justification::centredLeft);
-        display (g, kTargetBox);
-        txt (g, "TARGET PEAK", kTargetBox.withTrimmedLeft (10), sans (11), kGreyText, juce::Justification::centredLeft);
-        txt (g, "+16.0 dBu", kTargetBox.withTrimmedRight (10), mono (16), kOrange, juce::Justification::centredRight);
+        txt (g, "AUTO GAIN", { 54, 284, 90, 18 }, font (15, true, 0.06f), Colour (0xffc7c9cd), juce::Justification::centredLeft);
+
+        display (g, kNameBox);
     }
 
     static void drawPpmPanel (juce::Graphics& g)
     {
-        panel (g, kPpmPanel);
-        title (g, kPpmPanel, "PPM", false);
+        darkPanel (g, kPpmPanel);
+        txt (g, "PPM", { 336, 18, 152, 30 }, font (18, true, 0.12f), Colour (0xffd0d2d6));
 
-        // frame of the bar
+        // bar frame
         {
-            const auto frame = kBarHit;
-            juce::DropShadow (Colour (0x33ff9a1e), 14, { 0, 0 }).drawForRectangle (g, frame.toNearestInt());
-            g.setColour (Colour (0xff3d4148));
-            g.fillRoundedRectangle (frame, 5.0f);
-            g.setColour (Colour (0xff050506));
-            g.fillRect (frame.reduced (3.0f));
-            g.setColour (Colour (0xff140a04));
+            juce::DropShadow (Colour (0x30ff9a1e), 12, { 0, 0 }).drawForRectangle (g, kBarFrame.toNearestInt());
+            juce::ColourGradient cg (Colour (0xff4b4d52), 0, kBarFrame.getY(), Colour (0xff1c1d20), 0, kBarFrame.getBottom(), false);
+            g.setGradientFill (cg);
+            g.fillRoundedRectangle (kBarFrame, 4.0f);
+            g.setColour (juce::Colours::black);
+            g.drawRoundedRectangle (kBarFrame, 4.0f, 1.0f);
+            g.setColour (Colour (0xff16150f));
             g.fillRect (kBarX, kBarY, kBarW, kBarH);
         }
 
-        // PPM marks 1..7
-        const float oy = 110.0f;
-        struct M { float top; const char* t; };
-        static const M marks[] = { { 174, "1" }, { 150, "2" }, { 126, "3" }, { 102, "4" }, { 78, "5" }, { 54, "6" }, { 30, "7" } };
-        for (auto& m : marks)
+        // PPM numbers 1..7 (4 dB steps, 4 = 0 dBu)
+        for (int n = 1; n <= 7; ++n)
         {
-            const bool four = juce::String (m.t) == "4";
-            txt (g, m.t, { 339, oy + m.top - 1, 14, 14 }, sans (four ? 14.0f : 12.0f), four ? kOrange : kGreyText,
+            const float y = ppmY ((float) (4 * (n - 4)));
+            txt (g, juce::String (n), { 344, y - 11, 28, 22 }, font (n == 4 ? 21.0f : 19.0f), n == 4 ? kAmber : Colour (0xffcfd1d5),
                  juce::Justification::centredRight);
         }
 
         // dBu numbers
-        struct N { float top; const char* t; bool red; };
-        static const N nums[] = { { 6, "16", true }, { 30, "12", true }, { 54, "8", true }, { 78, "4", false }, { 102, "0", false },
-                                  { 126, "4", false }, { 150, "8", false }, { 174, "12", false }, { 198, "16", false },
-                                  { 222, "20", false }, { 249, "26", false }, { 285, "36", false } };
-        for (auto& n : nums)
-            txt (g, n.t, { 411, oy + n.top, 40, 14 }, sans (14), n.red ? kRedNum : kYellow, juce::Justification::centredLeft);
+        for (int db = 16; db >= -32; db -= 4)
+        {
+            Colour c = db >= 12 ? Colour (0xffff6b46) : db >= 4 ? Colour (0xffffae24) : Colour (0xffffd21f);
+            txt (g, signedInt (db), { 426, ppmY ((float) db) - 9, 56, 18 }, font (15), c, juce::Justification::centredLeft);
+        }
 
         // readouts
-        display (g, kLevelBox);
-        display (g, kPeakBox);
-        txt (g, "LEVEL", kLevelBox.withTrimmedLeft (6).withHeight (18), sans (10), kGreyText, juce::Justification::centredLeft);
-        txt (g, "PEAK", kPeakBox.withTrimmedLeft (6).withHeight (18), sans (10), kGreyText, juce::Justification::centredLeft);
-        txt (g, juce::String::fromUTF8 ("dBu \xC2\xB7 double-click: reset peak"), { 320, 482, 150, 16 }, sans (11, false), kGreyText);
+        display (g, kPpmBox);
+        display (g, kPpmMaxBox);
+        txt (g, "PPM", kPpmBox.withTrimmedLeft (7).withHeight (18), font (11.5f, true, 0.05f), kGreyText, juce::Justification::centredLeft);
+        txt (g, "PPM MAX", kPpmMaxBox.withTrimmedLeft (7).withHeight (18), font (11.5f, true, 0.05f), kGreyText, juce::Justification::centredLeft);
+        txt (g, juce::String::fromUTF8 ("dBu \xC2\xB7 double-click: reset peak"), { 336, 386, 152, 16 }, font (12, false), kGreyText);
     }
 
     static void drawGainPanel (juce::Graphics& g)
     {
         const auto r = kGainPanel;
-        juce::DropShadow (juce::Colours::black.withAlpha (0.55f), 10, { 0, 4 }).drawForRectangle (g, r.toNearestInt());
+        juce::DropShadow (juce::Colours::black.withAlpha (0.6f), 10, { 0, 4 }).drawForRectangle (g, r.toNearestInt());
 
-        juce::ColourGradient metal (Colour (0xff868a8f), r.getX(), 0, Colour (0xff80838a), r.getRight(), 0, false);
-        metal.addColour (0.30, Colour (0xffb6b9bd));
-        metal.addColour (0.62, Colour (0xffa3a6aa));
-        g.setGradientFill (metal);
-        g.fillRoundedRectangle (r, 5.0f);
-
-        // brushed lines
-        g.saveState();
-        g.reduceClipRegion (r.toNearestInt());
-        for (float y = r.getY(); y < r.getBottom(); y += 2.0f)
+        // brushed dark steel
         {
-            g.setColour (juce::Colours::black.withAlpha (0.045f));
-            g.fillRect (r.getX(), y, r.getWidth(), 1.0f);
-            g.setColour (juce::Colours::white.withAlpha (0.06f));
-            g.fillRect (r.getX(), y + 1.0f, r.getWidth(), 1.0f);
-        }
-        juce::ColourGradient sheen (Colour (0x00ffffff), r.getX() + 0.28f * r.getWidth(), 0,
-                                    Colour (0x00ffffff), r.getX() + 0.60f * r.getWidth(), 0, false);
-        sheen.addColour (0.5, Colour (0x4dffffff));
-        g.setGradientFill (sheen);
-        g.fillRect (r);
-        g.restoreState();
+            auto img = brushed ((int) r.getWidth(), (int) r.getHeight(), Colour (0xff2c2d30), Colour (0xff6b6d72), 0.20f, 77);
+            juce::Path rr;
+            rr.addRoundedRectangle (r, 4.0f);
+            g.saveState();
+            g.reduceClipRegion (rr);
+            g.drawImageAt (img, (int) r.getX(), (int) r.getY());
 
-        g.setColour (juce::Colours::black);
-        g.drawRoundedRectangle (r, 5.0f, 1.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.45f));
-        g.drawLine (r.getX() + 4, r.getY() + 1.5f, r.getRight() - 4, r.getY() + 1.5f);
+            juce::ColourGradient sheen (Colour (0x00ffffff), r.getX() + 0.25f * r.getWidth(), 0,
+                                        Colour (0x00ffffff), r.getX() + 0.70f * r.getWidth(), 0, false);
+            sheen.addColour (0.5, Colour (0x3dffffff));
+            g.setGradientFill (sheen);
+            g.fillRect (r);
+            juce::ColourGradient top (Colour (0x40000000), 0, r.getY(), Colour (0x00000000), 0, r.getY() + 60, false);
+            g.setGradientFill (top);
+            g.fillRect (r);
+            g.restoreState();
 
-        for (auto p : { juce::Point<float> { r.getX() + 12, r.getY() + 12 }, { r.getRight() - 12, r.getY() + 12 },
-                        { r.getX() + 12, r.getBottom() - 12 }, { r.getRight() - 12, r.getBottom() - 12 } })
-        {
-            juce::ColourGradient cg (Colour (0xffe6e8ea), p.x - 2, p.y - 2, Colour (0xff6f7378), p.x + 5, p.y + 5, true);
-            g.setGradientFill (cg);
-            g.fillEllipse (p.x - 4.5f, p.y - 4.5f, 9, 9);
-            g.setColour (Colour (0xff33363a));
-            g.drawLine (p.x - 3, p.y + 2, p.x + 3, p.y - 2, 1.0f);
+            g.setColour (juce::Colours::black);
+            g.drawRoundedRectangle (r, 4.0f, 1.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.22f));
+            g.drawRoundedRectangle (r.reduced (1.5f), 3.0f, 1.0f);
         }
 
-        title (g, r, "GAIN", true);
+        for (auto p : { juce::Point<float> { r.getX() + 13, r.getY() + 13 }, { r.getRight() - 13, r.getY() + 13 },
+                        { r.getX() + 13, r.getBottom() - 13 }, { r.getRight() - 13, r.getBottom() - 13 } })
+            screw (g, p, 5.0f, 40.0f + p.x);
+
+        txt (g, "GAIN", { 494, 18, 182, 30 }, font (18, true, 0.12f), Colour (0xffe6e8eb));
 
         // slot
         {
-            const Rectangle<float> slot (543, 109, 10, 302);
-            g.setColour (Colour (0x66ffffff));
-            g.fillRoundedRectangle (slot.expanded (3.0f), 7.0f);
-            g.setColour (Colour (0xff5f6368));
-            g.fillRoundedRectangle (slot.expanded (2.0f), 6.5f);
-            juce::ColourGradient cg (Colour (0xff030304), slot.getX(), 0, Colour (0xff030304), slot.getRight(), 0, false);
-            cg.addColour (0.5, Colour (0xff26282c));
+            const Rectangle<float> slot (kSlotCx - 6, kBarY, 12, kBarH);
+            g.setColour (Colour (0x55ffffff));
+            g.fillRoundedRectangle (slot.expanded (3.5f), 7.0f);
+            g.setColour (Colour (0xff17181a));
+            g.fillRoundedRectangle (slot.expanded (2.0f), 6.0f);
+            juce::ColourGradient cg (Colour (0xff000000), slot.getX(), 0, Colour (0xff000000), slot.getRight(), 0, false);
+            cg.addColour (0.5, Colour (0xff2a2c30));
             g.setGradientFill (cg);
             g.fillRoundedRectangle (slot, 5.0f);
         }
 
         // ticks and numbers
-        struct G { float b; const char* t; };
-        static const G gv[] = { { 290, "+24" }, { 257, "+18" }, { 224, "+12" }, { 191, "+6" }, { 158, "0" },
-                                { 125, "-6" }, { 92, "-12" }, { 59, "-18" }, { 26, "-24" } };
-        for (auto& v : gv)
+        for (int gdb = 12; gdb >= -12; gdb -= 3)
         {
-            const bool zero = juce::String (v.t) == "0";
-            const float y = 426.0f - v.b - 16.0f;               // text box top
-            const float ty = 426.0f - (v.b + 8.0f);             // tick position
-            g.setColour (Colour (0xff2a2c2f));
-            g.fillRect (578.0f, ty - (zero ? 2.0f : 1.0f), zero ? 16.0f : 10.0f, zero ? 2.0f : 1.0f);
-            g.setColour (juce::Colours::white.withAlpha (0.35f));
-            g.fillRect (578.0f, ty, zero ? 16.0f : 10.0f, 1.0f);
-
-            auto label = juce::String (v.t).replace ("-", juce::String::fromUTF8 ("\xE2\x88\x92"));
-            txt (g, label, { 600, y + 1, 60, 16 }, sans (zero ? 18.0f : 16.0f), juce::Colours::white.withAlpha (0.45f), juce::Justification::centredLeft);
-            txt (g, label, { 600, y, 60, 16 }, sans (zero ? 18.0f : 16.0f), Colour (0xff1f2124), juce::Justification::centredLeft);
+            const float y = gainToCy ((float) gdb);
+            const bool zero = gdb == 0;
+            g.setColour (Colour (0xff101113));
+            g.fillRect (598.0f, y - 1.0f, zero ? 14.0f : 9.0f, zero ? 2.0f : 1.5f);
+            g.setColour (juce::Colours::white.withAlpha (0.3f));
+            g.fillRect (598.0f, y + 0.8f, zero ? 14.0f : 9.0f, 1.0f);
+            txt (g, signedInt (gdb), { 618, y - 10, 52, 20 }, font (zero ? 19.0f : 17.0f), Colour (0xff0e0f10).withAlpha (0.8f), juce::Justification::centredLeft);
+            txt (g, signedInt (gdb), { 617, y - 11, 52, 20 }, font (zero ? 19.0f : 17.0f), Colour (0xfff0f1f3), juce::Justification::centredLeft);
         }
 
-        display (g, kGainBox, true);
-        txt (g, "GAIN", kGainBox.withTrimmedLeft (8).withHeight (18), sans (10), kGreyText, juce::Justification::centredLeft);
-        txt (g, "dB", kGainBox.withTrimmedRight (8).withHeight (18), sans (10), kGreyText, juce::Justification::centredRight);
-        txt (g, "double-click: 0 dB", { 478, 482, 200, 16 }, sans (11, false), Colour (0xff2a2c2f));
+        display (g, kGainBox);
+        txt (g, "GAIN", kGainBox.withTrimmedLeft (8).withHeight (18), font (11.5f, true, 0.05f), kGreyText, juce::Justification::centredLeft);
+        txt (g, "dB", kGainBox.withTrimmedRight (8).withHeight (18), font (11.5f, true, 0.05f), kGreyText, juce::Justification::centredRight);
+        txt (g, "double-click: 0 dB", { 494, 386, 182, 16 }, font (12, false), Colour (0xffc7c9cd));
     }
 
     static void drawFooter (juce::Graphics& g)
     {
-        juce::ColourGradient cg (Colour (0xff15171b), 0, kFooter.getY(), Colour (0xff0c0d10), 0, kFooter.getBottom(), false);
+        juce::ColourGradient cg (Colour (0xff1d1e21), 0, kFooter.getY(), Colour (0xff0c0c0e), 0, kFooter.getBottom(), false);
         g.setGradientFill (cg);
-        g.fillRect (kFooter);
+        g.fillRoundedRectangle (kFooter, 3.0f);
         g.setColour (juce::Colours::black);
-        g.fillRect (kFooter.getX(), kFooter.getY(), kFooter.getWidth(), 1.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.07f));
-        g.fillRect (kFooter.getX(), kFooter.getY() + 1, kFooter.getWidth(), 1.0f);
+        g.drawRoundedRectangle (kFooter, 3.0f, 1.0f);
+        g.setColour (Colour (0xff2e3034));
+        g.drawRoundedRectangle (kFooter.reduced (1.5f), 2.0f, 1.0f);
 
-        txt (g, juce::String::fromUTF8 ("IEC 60268-10 TYPE IIa \xC2\xB7 0 dBu = \xE2\x88\x92" "18 dBFS \xC2\xB7 +16 dBu = \xE2\x88\x92" "2 dBFS"),
-             kFooter.withTrimmedLeft (18), sans (11, false), kGreyText, juce::Justification::centredLeft);
-        txt (g, "VST3", kFooter.withTrimmedRight (18), sans (11, false), kGreyText, juce::Justification::centredRight);
+        txt (g, juce::String::fromUTF8 ("IEC 60268-10 TYPE IIa  \xC2\xB7  0 dBu = \xE2\x88\x92" "18 dBFS  \xC2\xB7  +16 dBu = \xE2\x88\x92" "2 dBFS"),
+             kFooter.withTrimmedLeft (16), font (13, false, 0.03f), kGreyText, juce::Justification::centredLeft);
+        txt (g, "VST3", kFooter.withTrimmedRight (16), font (13, true, 0.08f), kGreyText, juce::Justification::centredRight);
     }
 };
 
@@ -481,18 +491,6 @@ public:
     explicit Live (PpmVuProcessor& p) : proc (p)
     {
         setOpaque (false);
-
-        // overlay for the bar: segment gaps + side shading
-        scan = juce::Image (juce::Image::ARGB, (int) kBarW, (int) kBarH, true);
-        juce::Graphics gi (scan);
-        juce::ColourGradient side (Colour (0x38ffffff), 0, 0, Colour (0x4d000000), kBarW, 0, false);
-        side.addColour (0.35, Colour (0x00ffffff));
-        side.addColour (0.65, Colour (0x00000000));
-        gi.setGradientFill (side);
-        gi.fillRect (0.0f, 0.0f, kBarW, kBarH);
-        gi.setColour (juce::Colours::black.withAlpha (0.55f));
-        for (int y = 2; y < (int) kBarH; y += 3)
-            gi.fillRect (0, y, (int) kBarW, 1);
     }
 
     void tick()
@@ -505,47 +503,54 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        const float gain  = proc.getGainDb();
-        const float pre   = proc.getPpmPreDbu();
+        const float gain   = proc.getGainDb();
+        const float pre    = proc.getPpmPreDbu();
         const float maxPre = proc.getMaxPreDbu();
-        const float level = pre    < -100.0f ? -200.0f : pre + gain;
-        const float peak  = maxPre < -100.0f ? -200.0f : maxPre + gain;
+        const float level  = pre    < -100.0f ? -200.0f : pre + gain;
+        const float peak   = maxPre < -100.0f ? -200.0f : maxPre + gain;
 
-        drawSyncButton (g);
         drawVuNeedle (g, gain);
         drawPpmBar (g, level, peak);
 
-        // readouts
         const auto val = [&g] (Rectangle<float> box, float v)
         {
-            txt (g, fmtDb (v), box.withTrimmedTop (16).withTrimmedRight (6), mono (16), v > 16.05f ? kRedText : kOrange,
+            txt (g, fmtDb (v), box.withTrimmedTop (14).withTrimmedRight (7), font (24), v > 16.05f ? kRedText : kAmber,
                  juce::Justification::centredRight);
         };
-        val (kLevelBox, level);
-        val (kPeakBox, peak);
-        txt (g, fmtDb (gain), kGainBox.withTrimmedTop (16).withTrimmedRight (8), mono (16), kOrange, juce::Justification::centredRight);
+        val (kPpmBox, level);
+        val (kPpmMaxBox, peak);
+        txt (g, fmtDb (gain), kGainBox.withTrimmedTop (14).withTrimmedRight (9), font (24), kAmber, juce::Justification::centredRight);
 
         drawFader (g, gain);
         drawAutoButton (g, kAutoBtn, "AUTO", flashAuto > 0);
         drawAutoButton (g, kAutoAllBtn, "AUTO ALL", flashAll > 0);
-        txt (g, status, kStatus, sans (13), kOrange, juce::Justification::centredLeft);
+
+        if (status.isEmpty())
+        {
+            g.setColour (Colour (0xff3b3d41));
+            g.fillRect (kStatusRow.getX(), kStatusRow.getCentreY(), kStatusRow.getWidth(), 1.0f);
+        }
+        else
+        {
+            txt (g, status, kStatusRow, font (14), kAmber, juce::Justification::centredRight);
+        }
     }
 
     void mouseDown (const juce::MouseEvent& e) override
     {
+        juce::Component::unfocusAllComponents();   // a click anywhere but the name field leaves it
+
         const auto p = e.position;
-        if (kSyncButton.contains (p))
-        {
-            proc.useDawName();
-            repaint();
-        }
-        else if (kAutoBtn.contains (p))
+        if (kAutoBtn.contains (p))
         {
             flashAuto = 18;
-            if (proc.autoGain())
-                setStatus ("Gain set to " + fmtDb (proc.getGainDb()) + " dB");
-            else
+            const float need = Calib::autoTargetDbu - proc.getMaxPreDbu();
+            if (! proc.autoGain())
                 setStatus ("No signal yet - play audio first");
+            else if (std::abs (need) > Calib::gainRangeDb + 0.05f)
+                setStatus ("Limit reached: " + fmtDb (proc.getGainDb()) + " dB");
+            else
+                setStatus ("Gain set to " + fmtDb (proc.getGainDb()) + " dB");
         }
         else if (kAutoAllBtn.contains (p))
         {
@@ -578,7 +583,7 @@ public:
         const auto p = e.position;
         if (kFaderArea.contains (p))
             proc.resetGain();
-        else if (kPeakBox.contains (p) || kBarHit.contains (p) || kLevelBox.contains (p))
+        else if (kPpmMaxBox.contains (p) || kPpmBox.contains (p) || kBarFrame.contains (p))
             proc.resetMax();
     }
 
@@ -587,7 +592,7 @@ public:
         const auto p = getMouseXYRelative().toFloat();
         if (kFaderArea.contains (p))
             return juce::MouseCursor::UpDownResizeCursor;
-        if (kSyncButton.contains (p) || kAutoBtn.contains (p) || kAutoAllBtn.contains (p))
+        if (kAutoBtn.contains (p) || kAutoAllBtn.contains (p))
             return juce::MouseCursor::PointingHandCursor;
         return juce::MouseCursor::NormalCursor;
     }
@@ -597,24 +602,10 @@ private:
 
     void gainFromY (float y)
     {
-        const float capFrac = kCapH / kFaderArea.getHeight();
-        const float f = (kFaderArea.getBottom() - y - kCapH * 0.5f) / (kFaderArea.getHeight() * (1.0f - capFrac));
-        const float g = std::round ((-24.0f + juce::jlimit (0.0f, 1.0f, f) * 48.0f) * 10.0f) / 10.0f;
+        const float f = juce::jlimit (0.0f, 1.0f, (kCyBot - y) / (kCyBot - kCyTop));
+        const float g = std::round ((-Calib::gainRangeDb + f * 2.0f * Calib::gainRangeDb) * 10.0f) / 10.0f;
         if (std::abs (g - proc.getGainDb()) > 0.001f)
             proc.setGainDb (g);
-    }
-
-    void drawSyncButton (juce::Graphics& g) const
-    {
-        juce::ColourGradient cg (Colour (0xff383d45), 0, kSyncButton.getY(), Colour (0xff1b1d22), 0, kSyncButton.getBottom(), false);
-        g.setGradientFill (cg);
-        g.fillRoundedRectangle (kSyncButton, 3.0f);
-        g.setColour (juce::Colours::black);
-        g.drawRoundedRectangle (kSyncButton, 3.0f, 1.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.16f));
-        g.drawLine (kSyncButton.getX() + 3, kSyncButton.getY() + 1.5f, kSyncButton.getRight() - 3, kSyncButton.getY() + 1.5f);
-        const bool manual = proc.isManualName();
-        txt (g, manual ? "SYNC FROM DAW" : "NAME FROM DAW", kSyncButton, sans (12), manual ? kOrange : Colour (0xff9aa0a9));
     }
 
     void drawVuNeedle (juce::Graphics& g, float gain) const
@@ -628,137 +619,142 @@ private:
         g.saveState();
         g.reduceClipRegion (kVuFace.toNearestInt());
         const auto c = kVuPivot;
-        const auto tip = polar (c, ang, 104 * s);
+        const auto tip = polar (c, ang, 99.0f * s);
 
-        g.setColour (juce::Colours::black.withAlpha (0.28f));
-        g.drawLine (c.x + 1.6f, c.y + 2.2f, tip.x + 1.6f, tip.y + 2.2f, 2.0f);
-        g.setColour (Colour (0xff141414));
-        g.drawLine (c.x, c.y, tip.x, tip.y, 1.7f);
-        g.setColour (Colour (0xff17181b));
-        g.fillEllipse (c.x - 34 * s, c.y - 34 * s, 68 * s, 68 * s);
+        g.setColour (juce::Colours::black.withAlpha (0.25f));
+        g.drawLine (c.x + 2.0f, c.y + 2.5f, tip.x + 2.0f, tip.y + 2.5f, 2.2f);
+        g.setColour (Colour (0xff121212));
+        g.drawLine (c.x, c.y, tip.x, tip.y, 1.8f);
+
+        // pivot cover
+        juce::ColourGradient cover (Colour (0xff2c2d30), c.x - 20, c.y - 30, Colour (0xff09090a), c.x + 20, c.y, false);
+        g.setGradientFill (cover);
+        g.fillEllipse (c.x - 29, c.y - 29, 58, 58);
+        g.setColour (juce::Colours::white.withAlpha (0.18f));
+        g.drawEllipse (c.x - 28.5f, c.y - 28.5f, 57, 57, 1.0f);
 
         // glass
-        juce::ColourGradient glass (Colour (0x52ffffff), kVuFace.getX() + 0.28f * kVuFace.getWidth(), kVuFace.getY(),
-                                    Colour (0x00ffffff), kVuFace.getX() + 0.28f * kVuFace.getWidth() + 0.6f * kVuFace.getWidth(), kVuFace.getY(), true);
+        juce::ColourGradient glass (Colour (0x4dffffff), kVuFace.getX() + 0.25f * kVuFace.getWidth(), kVuFace.getY(),
+                                    Colour (0x00ffffff), kVuFace.getX() + 0.25f * kVuFace.getWidth() + 0.7f * kVuFace.getWidth(), kVuFace.getY(), true);
         g.setGradientFill (glass);
         g.fillRect (kVuFace);
         g.restoreState();
     }
 
-    static void fillH (juce::Graphics& g, Rectangle<float> r, Colour a, Colour b, Colour c, Colour d)
+    static void fillBand (juce::Graphics& g, Rectangle<float> r, Colour top, Colour bottom)
     {
         if (r.getHeight() <= 0.0f)
             return;
-        juce::ColourGradient cg (a, r.getX(), 0, d, r.getRight(), 0, false);
-        cg.addColour (0.35, b);
-        cg.addColour (0.65, c);
+        juce::ColourGradient cg (top, 0, r.getY(), bottom, 0, r.getBottom(), false);
         g.setGradientFill (cg);
+        g.fillRect (r);
+        juce::ColourGradient side (Colour (0x30ffffff), r.getX(), 0, Colour (0x40000000), r.getRight(), 0, false);
+        side.addColour (0.4, Colour (0x00ffffff));
+        side.addColour (0.7, Colour (0x00000000));
+        g.setGradientFill (side);
         g.fillRect (r);
     }
 
     void drawPpmBar (juce::Graphics& g, float level, float peak) const
     {
-        const float yt = kBarY + ppmTop (level);
-        const float split = kBarY + 85.0f;     // 4 dBu: orange below, yellow above
+        const float yt = ppmY (level);
+        const float split = ppmY (0.0f);        // PPM 4 (0 dBu): orange below, yellow above
         const float bottom = kBarY + kBarH;
 
-        if (level > -39.0f)
+        if (level > -33.0f)
         {
             if (yt < split)
             {
-                fillH (g, { kBarX, yt, kBarW, split - yt }, Colour (0xffb88a0c), Colour (0xffffd42e), Colour (0xffffe463), Colour (0xffa87d08));
-                fillH (g, { kBarX, split, kBarW, bottom - split }, Colour (0xffb84306), Colour (0xffff8a1a), Colour (0xffff7a10), Colour (0xffa83c05));
+                fillBand (g, { kBarX, yt, kBarW, split - yt }, Colour (0xffffec1a), Colour (0xffffd800));
+                fillBand (g, { kBarX, split, kBarW, bottom - split }, Colour (0xfff7891f), Colour (0xffee6b10));
             }
             else
             {
-                fillH (g, { kBarX, yt, kBarW, bottom - yt }, Colour (0xffb84306), Colour (0xffff8a1a), Colour (0xffff7a10), Colour (0xffa83c05));
+                fillBand (g, { kBarX, yt, kBarW, bottom - yt }, Colour (0xfff7891f), Colour (0xffee6b10));
             }
         }
 
-        g.drawImageAt (scan, (int) kBarX, (int) kBarY);
+        g.setColour (juce::Colours::white.withAlpha (0.55f));
+        g.fillRect (kBarX, ppmY (16.0f), kBarW, 1.0f);   // +16 dBu / -2 dBFS
 
-        g.setColour (juce::Colours::white.withAlpha (0.75f));
-        g.fillRect (kBarX, kBarY + 13.0f, kBarW, 1.0f);   // +16 dBu / -2 dBFS
-
-        if (peak > -38.0f)
+        if (peak > -33.0f)
         {
-            const float py = juce::jlimit (kBarY, bottom - 3.0f, kBarY + ppmTop (peak));
-            g.setColour (Colour (0x66ffd42e));
+            const float py = juce::jlimit (kBarY, bottom - 3.0f, ppmY (peak));
+            g.setColour (Colour (0x66ffe48a));
             g.fillRect (kBarX, py - 1.0f, kBarW, 5.0f);
-            g.setColour (Colour (0xfffff3b0));
+            g.setColour (Colour (0xfffff6cc));
             g.fillRect (kBarX, py, kBarW, 3.0f);
         }
     }
 
     void drawFader (juce::Graphics& g, float gain) const
     {
-        const float f = (gain + 24.0f) / 48.0f;
-        const float capBottom = kFaderArea.getBottom() - f * (kFaderArea.getHeight() - kCapH);
-        const Rectangle<float> cap (526.0f, capBottom - kCapH, kCapW, kCapH);
+        const float cy = gainToCy (gain);
+        const Rectangle<float> cap (kSlotCx - kCapW * 0.5f, cy - kCapH * 0.5f, kCapW, kCapH);
 
-        juce::DropShadow (juce::Colours::black.withAlpha (0.5f), 8, { 0, 5 }).drawForRectangle (g, cap.toNearestInt());
+        juce::DropShadow (juce::Colours::black.withAlpha (0.55f), 9, { 0, 5 }).drawForRectangle (g, cap.toNearestInt());
 
-        juce::ColourGradient cg (Colour (0xffa9a9a5), 0, cap.getY(), Colour (0xffb9b8b3), 0, cap.getBottom(), false);
-        cg.addColour (0.14, Colour (0xfff4f3ef));
-        cg.addColour (0.30, Colour (0xffd6d5d0));
-        cg.addColour (0.44, Colour (0xffb5b4af));
-        cg.addColour (0.46, Colour (0xff1b1b1b));
-        cg.addColour (0.54, Colour (0xff1b1b1b));
-        cg.addColour (0.56, Colour (0xff9d9c97));
-        cg.addColour (0.72, Colour (0xfff6f5f1));
-        cg.addColour (0.86, Colour (0xfffbfbf8));
-        g.setGradientFill (cg);
-        g.fillRoundedRectangle (cap, 3.0f);
-
-        juce::ColourGradient edge (Colour (0x2e000000), cap.getX(), 0, Colour (0x2e000000), cap.getRight(), 0, false);
-        edge.addColour (0.18, Colour (0x00000000));
-        edge.addColour (0.82, Colour (0x00000000));
+        // silver body
+        g.setColour (Colour (0xff17181a));
+        g.fillRoundedRectangle (cap.expanded (1.0f), 5.0f);
+        const float bandH = (kCapH - 6.0f - 2 * 3.0f) / 3.0f;
+        for (int i = 0; i < 3; ++i)
+        {
+            const Rectangle<float> band (cap.getX() + 1.5f, cap.getY() + 3.0f + (float) i * (bandH + 3.0f), kCapW - 3.0f, bandH);
+            juce::ColourGradient cg (Colour (0xfff7f8fa), 0, band.getY(), Colour (0xff9a9da3), 0, band.getBottom(), false);
+            cg.addColour (0.35, Colour (0xffdfe1e4));
+            g.setGradientFill (cg);
+            g.fillRoundedRectangle (band, 2.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.55f));
+            g.drawLine (band.getX() + 2, band.getY() + 0.8f, band.getRight() - 2, band.getY() + 0.8f, 1.0f);
+        }
+        juce::ColourGradient edge (Colour (0x66000000), cap.getX(), 0, Colour (0x66000000), cap.getRight(), 0, false);
+        edge.addColour (0.16, Colour (0x00000000));
+        edge.addColour (0.84, Colour (0x00000000));
         g.setGradientFill (edge);
-        g.fillRoundedRectangle (cap, 3.0f);
+        g.fillRoundedRectangle (cap, 4.0f);
 
-        g.setColour (Colour (0xff2a2a2a));
-        g.drawRoundedRectangle (cap, 3.0f, 1.0f);
         if (draggingFader)
         {
-            g.setColour (kYellow);
-            g.drawRoundedRectangle (cap.expanded (2.0f), 4.0f, 2.0f);
+            g.setColour (kAmber);
+            g.drawRoundedRectangle (cap.expanded (2.5f), 6.0f, 1.8f);
         }
     }
 
     static void drawAutoButton (juce::Graphics& g, Rectangle<float> r, const juce::String& label, bool lit)
     {
-        juce::ColourGradient hg (Colour (0xff41454c), 0, r.getY(), Colour (0xff17181b), 0, r.getBottom(), false);
-        g.setGradientFill (hg);
+        juce::DropShadow (juce::Colours::black.withAlpha (0.6f), 6, { 0, 3 }).drawForRectangle (g, r.toNearestInt());
+        juce::ColourGradient body (lit ? Colour (0xff5a5c61) : Colour (0xff45474c), 0, r.getY(),
+                                   lit ? Colour (0xff2a2b2e) : Colour (0xff1c1d20), 0, r.getBottom(), false);
+        g.setGradientFill (body);
         g.fillRoundedRectangle (r, 6.0f);
         g.setColour (juce::Colours::black);
         g.drawRoundedRectangle (r, 6.0f, 1.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.2f));
-        g.drawLine (r.getX() + 5, r.getY() + 1.5f, r.getRight() - 5, r.getY() + 1.5f);
+        g.setColour (juce::Colours::white.withAlpha (0.22f));
+        g.drawRoundedRectangle (r.reduced (1.5f), 5.0f, 1.0f);
 
-        const auto key = r.reduced (5.0f);
-        if (lit)
-        {
-            juce::DropShadow (Colour (0xa6ff5a32), 14, { 0, 0 }).drawForRectangle (g, key.toNearestInt());
-            juce::ColourGradient cg (Colour (0xffffb199), key.getCentreX(), key.getY() + key.getHeight() * 0.4f,
-                                     Colour (0xffe8553a), key.getCentreX() + key.getWidth() * 0.6f, key.getY() + key.getHeight() * 0.4f, true);
-            g.setGradientFill (cg);
-        }
-        else
-        {
-            juce::ColourGradient cg (Colour (0xffe9e4dd), 0, key.getY(), Colour (0xffb9b4ad), 0, key.getBottom(), false);
-            g.setGradientFill (cg);
-        }
+        // the face of the key
+        const auto key = r.reduced (6.0f);
+        juce::ColourGradient face (Colour (0xff4a4c51), 0, key.getY(), Colour (0xff232427), 0, key.getBottom(), false);
+        g.setGradientFill (face);
         g.fillRoundedRectangle (key, 3.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.14f));
+        g.drawLine (key.getX() + 3, key.getY() + 1.0f, key.getRight() - 3, key.getY() + 1.0f, 1.0f);
 
-        juce::ColourGradient gloss (Colour (0x59ffffff), 0, key.getY(), Colour (0x00ffffff), 0, key.getY() + key.getHeight() * 0.55f, false);
-        g.setGradientFill (gloss);
-        g.fillRoundedRectangle (key, 3.0f);
+        // amber LED bars on the top and bottom edge
+        const Colour led = lit ? Colour (0xfffff0a0) : kAmber;
+        for (float y : { r.getY() + 3.0f, r.getBottom() - 6.0f })
+        {
+            const Rectangle<float> bar (r.getCentreX() - 14, y, 28, 3.0f);
+            juce::DropShadow (led.withAlpha (lit ? 0.9f : 0.55f), lit ? 10 : 6, { 0, 0 }).drawForRectangle (g, bar.toNearestInt());
+            g.setColour (led);
+            g.fillRoundedRectangle (bar, 1.5f);
+        }
 
-        txt (g, label, key, sans (19), Colour (0xff2b1a14));
+        txt (g, label, key, font (19, true, 0.08f), lit ? kAmber : Colour (0xffd5d7db));
     }
 
     PpmVuProcessor& proc;
-    juce::Image scan;
     int flashAuto = 0, flashAll = 0, statusTicks = 0;
     juce::String status;
     bool draggingFader = false;
@@ -779,16 +775,18 @@ PpmVuEditor::PpmVuEditor (PpmVuProcessor& p)
     nameBox.setMultiLine (false);
     nameBox.setReturnKeyStartsNewLine (false);
     nameBox.setJustification (juce::Justification::centred);
-    nameBox.setFont (sans (18));
-    nameBox.setColour (juce::TextEditor::backgroundColourId, Colour (0xff07080a));
-    nameBox.setColour (juce::TextEditor::outlineColourId, Colour (0xff3a3f47));
-    nameBox.setColour (juce::TextEditor::focusedOutlineColourId, kOrange);
-    nameBox.setColour (juce::TextEditor::textColourId, Colour (0xfff4f3ee));
-    nameBox.setColour (juce::TextEditor::highlightColourId, Colour (0xff9c4d0e));
-    nameBox.setColour (juce::CaretComponent::caretColourId, kOrange);
-    nameBox.setText (proc.getDisplayName(), false);
+    nameBox.setFont (font (22));
+    nameBox.setIndents (6, 2);
+    nameBox.setTextToShowWhenEmpty ("TRACK NAME", Colour (0xff6b6e74));
+    nameBox.setColour (juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack);
+    nameBox.setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
+    nameBox.setColour (juce::TextEditor::focusedOutlineColourId, kAmber);
+    nameBox.setColour (juce::TextEditor::textColourId, Colour (0xfff2f1ec));
+    nameBox.setColour (juce::TextEditor::highlightColourId, Colour (0xff9c5a0e));
+    nameBox.setColour (juce::CaretComponent::caretColourId, kAmber);
+    nameBox.setText (proc.getTrackName(), false);
     nameBox.onReturnKey = [this] { commitName(); nameBox.giveAwayKeyboardFocus(); };
-    nameBox.onEscapeKey = [this] { nameBox.setText (proc.getDisplayName(), false); nameBox.giveAwayKeyboardFocus(); };
+    nameBox.onEscapeKey = [this] { nameBox.setText (proc.getTrackName(), false); nameBox.giveAwayKeyboardFocus(); };
     nameBox.onFocusLost = [this] { commitName(); };
     addAndMakeVisible (nameBox);
 
@@ -801,6 +799,11 @@ PpmVuEditor::~PpmVuEditor()
     stopTimer();
 }
 
+std::unique_ptr<juce::ComponentTraverser> PpmVuEditor::createFocusTraverser()
+{
+    return std::make_unique<NoAutoFocusTraverser>();
+}
+
 void PpmVuEditor::resized()
 {
     if (background == nullptr || live == nullptr)
@@ -809,21 +812,21 @@ void PpmVuEditor::resized()
     const auto b = getLocalBounds();
     background->setBounds (b);
     live->setBounds (b);
-    nameBox.setBounds (kNameBox);
+    nameBox.setBounds (kNameBox.toNearestInt().reduced (2, 2));
 }
 
 void PpmVuEditor::commitName()
 {
     const auto text = nameBox.getText();
-    if (text != proc.getDisplayName())
-        proc.setManualName (text);
+    if (text != proc.getTrackName())
+        proc.setTrackName (text);
 }
 
 void PpmVuEditor::timerCallback()
 {
     if (! nameBox.hasKeyboardFocus (true))
     {
-        const auto n = proc.getDisplayName();
+        const auto n = proc.getTrackName();
         if (nameBox.getText() != n)
             nameBox.setText (n, false);
     }

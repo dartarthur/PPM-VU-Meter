@@ -25,6 +25,13 @@ juce_add_plugin(PPMVUMeter
     VST3_CATEGORIES Fx Analyzer
     COPY_PLUGIN_AFTER_BUILD FALSE)
 
+juce_add_binary_data(PpmFonts
+    HEADER_NAME FontData.h
+    NAMESPACE FontData
+    SOURCES
+        Resources/BarlowCondensed-Medium.ttf
+        Resources/BarlowCondensed-SemiBold.ttf)
+
 target_sources(PPMVUMeter PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginProcessor.h
@@ -42,6 +49,7 @@ target_compile_definitions(PPMVUMeter PUBLIC
 
 target_link_libraries(PPMVUMeter
     PRIVATE
+        PpmFonts
         juce::juce_audio_utils
         juce::juce_gui_basics
     PUBLIC

@@ -13,6 +13,9 @@ public:
     void paint (juce::Graphics&) override {}
     void resized() override;
 
+    // No component takes the keyboard focus by itself: only a click on the name field does.
+    std::unique_ptr<juce::ComponentTraverser> createFocusTraverser() override;
+
 private:
     class Background;
     class Live;
