@@ -65,6 +65,10 @@ public:
     bool autoGain();                 // this instance, false if no signal was seen yet
     static int autoGainAll();        // every instance in this process, returns how many were set
 
+    // ---- "Reset All": every instance in this process, returns how many instances there are
+    static int resetMaxAll();        // clears the PPM Max hold
+    static int resetGainAll();       // Gain back to 0 dB
+
     // ---- track name (typed by the user, saved with the project)
     juce::String getTrackName() const;
     void setTrackName (const juce::String& newName);

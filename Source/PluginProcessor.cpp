@@ -163,6 +163,30 @@ int PpmVuProcessor::autoGainAll()
     return count;
 }
 
+int PpmVuProcessor::resetMaxAll()
+{
+    std::vector<PpmVuProcessor*> copy;
+    {
+        const juce::ScopedLock sl (registryLock());
+        copy = registry();
+    }
+    for (auto* p : copy)
+        p->resetMax();
+    return (int) copy.size();
+}
+
+int PpmVuProcessor::resetGainAll()
+{
+    std::vector<PpmVuProcessor*> copy;
+    {
+        const juce::ScopedLock sl (registryLock());
+        copy = registry();
+    }
+    for (auto* p : copy)
+        p->resetGain();
+    return (int) copy.size();
+}
+
 // ---------------------------------------------------------------- track name
 
 juce::String PpmVuProcessor::getTrackName() const

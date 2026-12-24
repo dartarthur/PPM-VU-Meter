@@ -32,14 +32,18 @@ namespace
     // PPM
     constexpr float kBarX = 384, kBarY = 56, kBarW = 32, kBarH = 270;
     const Rectangle<float> kBarFrame { 380, 52, 40, 278 };
-    const Rectangle<float> kPpmBox    { 343, 336, 66, 44 };
-    const Rectangle<float> kPpmMaxBox { 415, 336, 66, 44 };
+    const Rectangle<float> kPpmBox    { 341, 336, 56, 44 };
+    const Rectangle<float> kPpmMaxBox { 401, 336, 56, 44 };
+    const juce::Point<float> kResetPpmCentre  { 473.5f, 358.0f };   // round "Reset All" next to PPM Max
+    const juce::Point<float> kResetGainCentre { 640.5f, 358.0f };   // round "Reset All" next to the gain readout
+    constexpr float kRoundR = 8.5f;
+    Rectangle<float> roundHit (juce::Point<float> c) { return Rectangle<float> (c.x - 12, c.y - 12, 24, 24); }
 
     // Gain (-12 .. +12 dB)
     const Rectangle<float> kFaderArea { 494, 44, 182, 292 };
     constexpr float kCapW = 46, kCapH = 66, kCyTop = 89, kCyBot = 293;   // cap centre at +12 / -12
     constexpr float kSlotCx = 560;
-    const Rectangle<float> kGainBox { 531, 336, 120, 44 };
+    const Rectangle<float> kGainBox { 520, 336, 100, 44 };
 
     // ------------------------------------------------------------------ colours
     const Colour kAmber    { 0xffffa31a };
@@ -485,7 +489,8 @@ private:
 
 // ============================================================================ live layer
 
-class PpmVuEditor::Live : public juce::Component
+class PpmVuEditor::Live : public juce::Component,
+                          public juce::TooltipClient
 {
 public:
     explicit Live (PpmVuProcessor& p) : proc (p)
@@ -497,6 +502,8 @@ public:
     {
         if (flashAuto > 0) --flashAuto;
         if (flashAll > 0)  --flashAll;
+        if (flashResetPpm > 0)  --flashResetPpm;
+        if (flashResetGain > 0) --flashResetGain;
         if (statusTicks > 0 && --statusTicks == 0) status = {};
         repaint();
     }
@@ -514,12 +521,15 @@ public:
 
         const auto val = [&g] (Rectangle<float> box, float v)
         {
-            txt (g, fmtDb (v), box.withTrimmedTop (14).withTrimmedRight (7), font (24), v > 16.05f ? kRedText : kAmber,
+            txt (g, fmtDb (v), box.withTrimmedTop (14).withTrimmedRight (6), font (22), v > 16.05f ? kRedText : kAmber,
                  juce::Justification::centredRight);
         };
         val (kPpmBox, level);
         val (kPpmMaxBox, peak);
-        txt (g, fmtDb (gain), kGainBox.withTrimmedTop (14).withTrimmedRight (9), font (24), kAmber, juce::Justification::centredRight);
+        txt (g, fmtDb (gain), kGainBox.withTrimmedTop (14).withTrimmedRight (9), font (22), kAmber, juce::Justification::centredRight);
+
+        drawRoundButton (g, kResetPpmCentre, flashResetPpm > 0);
+        drawRoundButton (g, kResetGainCentre, flashResetGain > 0);
 
         drawFader (g, gain);
         drawAutoButton (g, kAutoBtn, "AUTO", flashAuto > 0);
@@ -541,7 +551,19 @@ public:
         juce::Component::unfocusAllComponents();   // a click anywhere but the name field leaves it
 
         const auto p = e.position;
-        if (kAutoBtn.contains (p))
+        if (roundHit (kResetPpmCentre).contains (p))
+        {
+            flashResetPpm = 18;
+            const int n = PpmVuProcessor::resetMaxAll();
+            setStatus ("PPM Max reset on " + juce::String (n) + (n == 1 ? " track" : " tracks"));
+        }
+        else if (roundHit (kResetGainCentre).contains (p))
+        {
+            flashResetGain = 18;
+            const int n = PpmVuProcessor::resetGainAll();
+            setStatus ("Gain reset to 0 dB on " + juce::String (n) + (n == 1 ? " track" : " tracks"));
+        }
+        else if (kAutoBtn.contains (p))
         {
             flashAuto = 18;
             const float need = Calib::autoTargetDbu - proc.getMaxPreDbu();
@@ -592,9 +614,18 @@ public:
         const auto p = getMouseXYRelative().toFloat();
         if (kFaderArea.contains (p))
             return juce::MouseCursor::UpDownResizeCursor;
-        if (kAutoBtn.contains (p) || kAutoAllBtn.contains (p))
+        if (kAutoBtn.contains (p) || kAutoAllBtn.contains (p)
+            || roundHit (kResetPpmCentre).contains (p) || roundHit (kResetGainCentre).contains (p))
             return juce::MouseCursor::PointingHandCursor;
         return juce::MouseCursor::NormalCursor;
+    }
+
+    juce::String getTooltip() override
+    {
+        const auto p = getMouseXYRelative().toFloat();
+        if (roundHit (kResetPpmCentre).contains (p))  return "Reset PPM Max on all tracks";
+        if (roundHit (kResetGainCentre).contains (p)) return "Reset Gain to 0 dB on all tracks";
+        return {};
     }
 
 private:
@@ -721,6 +752,41 @@ private:
         }
     }
 
+    // small round "Reset All" key with a circular arrow
+    static void drawRoundButton (juce::Graphics& g, juce::Point<float> c, bool lit)
+    {
+        const float r = kRoundR;
+        const Rectangle<float> area (c.x - r, c.y - r, 2 * r, 2 * r);
+        juce::DropShadow (juce::Colours::black.withAlpha (0.65f), 5, { 0, 2 }).drawForRectangle (g, area.toNearestInt());
+
+        juce::ColourGradient body (lit ? Colour (0xff66686d) : Colour (0xff505257), c.x - r, c.y - r,
+                                   Colour (0xff17181a), c.x + r, c.y + r, false);
+        g.setGradientFill (body);
+        g.fillEllipse (area);
+        g.setColour (juce::Colours::black);
+        g.drawEllipse (area, 1.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.22f));
+        g.drawEllipse (area.reduced (1.5f), 1.0f);
+
+        const Colour ink = lit ? kAmber : Colour (0xffd5d7db);
+        const float ar = 4.2f, end = 5.7f;
+        juce::Path arc;
+        arc.addCentredArc (c.x, c.y, ar, ar, 0.0f, 0.9f, end, true);
+        g.setColour (ink);
+        g.strokePath (arc, juce::PathStrokeType (1.6f));
+
+        const juce::Point<float> radial { std::sin (end), -std::cos (end) };   // clockwise: tangent = (cos, sin)
+        const juce::Point<float> tangent { std::cos (end), std::sin (end) };
+        const juce::Point<float> pe { c.x + radial.x * ar, c.y + radial.y * ar };
+        juce::Path head;
+        head.addTriangle (pe.x + tangent.x * 3.4f, pe.y + tangent.y * 3.4f,
+                          pe.x + radial.x * 2.4f, pe.y + radial.y * 2.4f,
+                          pe.x - radial.x * 2.4f, pe.y - radial.y * 2.4f);
+        g.fillPath (head);
+
+        txt (g, "ALL", Rectangle<float> (c.x - 14, c.y + r + 1.5f, 28, 11), font (10.5f, true, 0.06f), kGreyText);
+    }
+
     static void drawAutoButton (juce::Graphics& g, Rectangle<float> r, const juce::String& label, bool lit)
     {
         juce::DropShadow (juce::Colours::black.withAlpha (0.6f), 6, { 0, 3 }).drawForRectangle (g, r.toNearestInt());
@@ -755,7 +821,7 @@ private:
     }
 
     PpmVuProcessor& proc;
-    int flashAuto = 0, flashAll = 0, statusTicks = 0;
+    int flashAuto = 0, flashAll = 0, flashResetPpm = 0, flashResetGain = 0, statusTicks = 0;
     juce::String status;
     bool draggingFader = false;
 };

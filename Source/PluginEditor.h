@@ -27,6 +27,7 @@ private:
     std::unique_ptr<Background> background;
     std::unique_ptr<Live> live;
     juce::TextEditor nameBox;
+    juce::TooltipWindow tooltipWindow { this, 600 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PpmVuEditor)
 };
